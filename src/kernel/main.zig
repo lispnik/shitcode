@@ -19,6 +19,8 @@ const traps = @import("traps.zig");
 const sched = @import("sched.zig");
 const keyboard = @import("chr_drv/keyboard.zig");
 const memory = @import("../mm/memory.zig");
+const sys = @import("sys.zig");
+const unistd = @import("../include/unistd.zig");
 
 const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BADB002;
 
@@ -58,17 +60,26 @@ pub fn main(magic: u32, info: u32) void {
     sched.sched_init();
     printk("Scheduler and 100 Hz timer initialised.\n", .{});
 
+    sys.init();
+    printk("System-call gate (int 0x80) installed.\n", .{});
+
     keyboard.init();
     printk("Keyboard initialised.\n", .{});
+
+    // Interrupts must be on before we can trap into the syscall gate.
+    io.sti();
+
+    // Exercise the system-call path through the real int 0x80 gate.
+    const msg = "syscall write() via int 0x80 works!\n";
+    _ = unistd.write(1, msg);
+    printk("getpid() -> {d}, time() -> {d}s\n", .{ unistd.getpid(), unistd.time() });
 
     // Spawn a couple of in-kernel tasks to demonstrate multitasking, then let
     // interrupts (and thus the timer) run.
     _ = sched.kernel_thread(taskA, "taskA", 10);
     _ = sched.kernel_thread(taskB, "taskB", 10);
     printk("Spawned taskA and taskB.\n", .{});
-
-    io.sti();
-    printk("Interrupts enabled. Type on the keyboard; timer is ticking.\n\n", .{});
+    printk("Type on the keyboard; timer is ticking.\n\n", .{});
 
     // Task 0 (swapper): idle, yielding to the runnable tasks and reporting the
     // passage of time so a headless boot shows the timer and scheduler alive.

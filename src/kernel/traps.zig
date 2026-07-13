@@ -238,9 +238,16 @@ pub fn trap_init() void {
     sys.lidt(&idt_ptr);
 }
 
-/// Install the DPL-3 system-call gate (int 0x80) pointing at the given stub.
-/// Called from sched_init once the system-call entry is ready.
-pub fn setSyscallGate(handler_stub: u32) void {
-    sys.setSystemGate(&idt, 0x80, handler_stub);
+// Entry stub for the system call vector 0x80.  Like every other stub it pushes
+// a dummy error code and the vector, then funnels through isr_common so the
+// registered handler sees the full register frame (eax = call number, ebx/ecx/
+// edx = arguments; the return value is written back into regs.eax).
+const syscall_stub = makeStub(0x80);
+
+/// Install the DPL-3 system-call gate (int 0x80).  Reachable from user mode so
+/// eventual ring-3 tasks can trap into the kernel.  Called once the syscall
+/// dispatcher has been registered via setHandler(0x80, ...).
+pub fn initSyscallGate() void {
+    sys.setSystemGate(&idt, 0x80, @intFromPtr(&syscall_stub));
     sys.lidt(&idt_ptr);
 }
