@@ -18,6 +18,7 @@ const head = @import("../boot/head.zig");
 const traps = @import("traps.zig");
 const sched = @import("sched.zig");
 const keyboard = @import("chr_drv/keyboard.zig");
+const memory = @import("../mm/memory.zig");
 
 const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BADB002;
 
@@ -40,6 +41,19 @@ pub fn main(magic: u32, info: u32) void {
 
     traps.trap_init();
     printk("IDT loaded, exceptions and PIC initialised.\n", .{});
+
+    memory.mem_init();
+    printk("Paging enabled; page pool has {d} free pages ({d} MiB).\n", .{ memory.freePageCount(), memory.freePageCount() * 4 / 1024 });
+
+    // Exercise the page allocator: grab two pages, free one, grab it back.
+    const p1 = memory.get_free_page();
+    const p2 = memory.get_free_page();
+    printk("get_free_page -> 0x{x:0>8}, 0x{x:0>8} ({d} free)\n", .{ p1, p2, memory.freePageCount() });
+    memory.free_page(p1);
+    const p3 = memory.get_free_page();
+    printk("after free/realloc -> 0x{x:0>8} ({d} free)\n", .{ p3, memory.freePageCount() });
+    memory.free_page(p2);
+    memory.free_page(p3);
 
     sched.sched_init();
     printk("Scheduler and 100 Hz timer initialised.\n", .{});
