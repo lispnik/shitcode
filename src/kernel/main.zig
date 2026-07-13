@@ -14,6 +14,8 @@ const console = @import("chr_drv/console.zig");
 const serial = @import("chr_drv/serial.zig");
 const printk = @import("printk.zig").printk;
 const io = @import("../include/io.zig");
+const head = @import("../boot/head.zig");
+const traps = @import("traps.zig");
 
 const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BADB002;
 
@@ -31,7 +33,13 @@ pub fn main(magic: u32, info: u32) void {
 
     printk("Console initialised.\n", .{});
 
-    // Idle.  Later stages will trap_init(), mem_init(), sched_init() and
-    // eventually move to user mode here.
+    head.gdt_init();
+    printk("GDT loaded ({d} entries).\n", .{head.GDT_ENTRIES});
+
+    traps.trap_init();
+    printk("IDT loaded, exceptions and PIC initialised.\n", .{});
+
+    // Idle.  Later stages will mem_init(), sched_init() and eventually move to
+    // user mode here.
     while (true) io.hlt();
 }
