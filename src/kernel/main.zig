@@ -16,6 +16,8 @@ const printk = @import("printk.zig").printk;
 const io = @import("../include/io.zig");
 const head = @import("../boot/head.zig");
 const traps = @import("traps.zig");
+const sched = @import("sched.zig");
+const keyboard = @import("chr_drv/keyboard.zig");
 
 const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BADB002;
 
@@ -39,7 +41,56 @@ pub fn main(magic: u32, info: u32) void {
     traps.trap_init();
     printk("IDT loaded, exceptions and PIC initialised.\n", .{});
 
-    // Idle.  Later stages will mem_init(), sched_init() and eventually move to
-    // user mode here.
-    while (true) io.hlt();
+    sched.sched_init();
+    printk("Scheduler and 100 Hz timer initialised.\n", .{});
+
+    keyboard.init();
+    printk("Keyboard initialised.\n", .{});
+
+    // Spawn a couple of in-kernel tasks to demonstrate multitasking, then let
+    // interrupts (and thus the timer) run.
+    _ = sched.kernel_thread(taskA, "taskA", 10);
+    _ = sched.kernel_thread(taskB, "taskB", 10);
+    printk("Spawned taskA and taskB.\n", .{});
+
+    io.sti();
+    printk("Interrupts enabled. Type on the keyboard; timer is ticking.\n\n", .{});
+
+    // Task 0 (swapper): idle, yielding to the runnable tasks and reporting the
+    // passage of time so a headless boot shows the timer and scheduler alive.
+    var last: u64 = 0;
+    while (true) {
+        sched.yield();
+        const secs = sched.jiffies / sched.HZ;
+        if (secs != last) {
+            last = secs;
+            if (secs <= 3) printk("[swapper] {d}s: jiffies={d}\n", .{ secs, sched.jiffies });
+        }
+        io.hlt();
+    }
+}
+
+fn taskA() void {
+    var i: u32 = 0;
+    while (i < 3) : (i += 1) {
+        printk("[taskA] iteration {d} (jiffies={d})\n", .{ i, sched.jiffies });
+        busy_wait();
+        sched.yield();
+    }
+    printk("[taskA] done, exiting.\n", .{});
+}
+
+fn taskB() void {
+    var i: u32 = 0;
+    while (i < 3) : (i += 1) {
+        printk("[taskB] iteration {d} (jiffies={d})\n", .{ i, sched.jiffies });
+        busy_wait();
+        sched.yield();
+    }
+    printk("[taskB] done, exiting.\n", .{});
+}
+
+fn busy_wait() void {
+    var n: u32 = 0;
+    while (n < 4_000_000) : (n += 1) asm volatile ("" ::: "memory");
 }

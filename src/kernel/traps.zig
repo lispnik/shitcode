@@ -193,7 +193,8 @@ fn remapPic() void {
 /// Unmask (enable) a single IRQ line at the PIC.
 pub fn enableIrq(irq: u4) void {
     if (irq < 8) {
-        const mask = io.inb(PIC1_DATA) & ~(@as(u8, 1) << irq);
+        const sh: u3 = @intCast(irq);
+        const mask = io.inb(PIC1_DATA) & ~(@as(u8, 1) << sh);
         io.outb(PIC1_DATA, mask);
     } else {
         const bit: u3 = @intCast(irq - 8);
