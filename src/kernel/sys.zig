@@ -11,12 +11,15 @@ const traps = @import("traps.zig");
 const sched = @import("sched.zig");
 const console = @import("chr_drv/console.zig");
 const fork = @import("fork.zig");
+const openf = @import("../fs/open.zig");
 
 // System-call numbers, matching include/unistd.h in Linux 0.11.
 pub const NR_exit = 1;
 pub const NR_fork = 2;
 pub const NR_read = 3;
 pub const NR_write = 4;
+pub const NR_open = 5;
+pub const NR_close = 6;
 pub const NR_getpid = 20;
 pub const NR_pause = 29;
 pub const NR_time = 13;
@@ -29,6 +32,8 @@ fn sys_call(regs: *traps.Regs) void {
     regs.eax = switch (nr) {
         NR_write => sys_write(regs.ebx, regs.ecx, regs.edx),
         NR_read => sys_read(regs.ebx, regs.ecx, regs.edx),
+        NR_open => @bitCast(sys_open(regs.ebx)),
+        NR_close => @bitCast(openf.close(@bitCast(regs.ebx))),
         NR_getpid => @bitCast(sched.current.pid),
         NR_time => @intCast(sched.jiffies / sched.HZ),
         NR_pause => sys_pause(),
@@ -36,6 +41,18 @@ fn sys_call(regs: *traps.Regs) void {
         NR_exit => sys_exit(regs.ebx),
         else => ENOSYS,
     };
+}
+
+/// Read a NUL-terminated path from a user pointer (kernel-addressable for now).
+fn cstr(ptr: u32) []const u8 {
+    const p: [*]const u8 = @ptrFromInt(ptr);
+    var len: usize = 0;
+    while (len < 255 and p[len] != 0) len += 1;
+    return p[0..len];
+}
+
+fn sys_open(path_ptr: u32) i32 {
+    return openf.open(cstr(path_ptr));
 }
 
 /// sys_write(fd, buf, count): write to the console (fd 1/2).  buf is a kernel
@@ -47,9 +64,11 @@ fn sys_write(fd: u32, buf: u32, count: u32) u32 {
     return count;
 }
 
-fn sys_read(_: u32, _: u32, _: u32) u32 {
-    // The tty read queue is not ported yet.
-    return 0;
+fn sys_read(fd: u32, buf: u32, count: u32) u32 {
+    // fd 0 (stdin/tty) is not ported; file descriptors from open() are.
+    if (fd < 3) return 0;
+    const p: [*]u8 = @ptrFromInt(buf);
+    return @bitCast(openf.read(@bitCast(fd), p[0..count]));
 }
 
 /// sys_pause(): mark the task interruptible and reschedule.  The full version
@@ -71,6 +90,7 @@ fn sys_exit(code: u32) u32 {
 
 /// sched_syscall_init(): register the dispatcher and open the int 0x80 gate.
 pub fn init() void {
+    openf.init();
     traps.setHandler(0x80, sys_call);
     traps.initSyscallGate();
 }

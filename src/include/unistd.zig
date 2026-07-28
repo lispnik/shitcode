@@ -7,7 +7,10 @@
 //! reach the kernel through the real system-call gate rather than by calling
 //! the handlers directly.
 
+const NR_read = 3;
 const NR_write = 4;
+const NR_open = 5;
+const NR_close = 6;
 const NR_getpid = 20;
 const NR_time = 13;
 const NR_pause = 29;
@@ -33,6 +36,19 @@ inline fn syscall3(nr: u32, a: u32, b: u32, c: u32) i32 {
 
 pub fn write(fd: u32, buf: []const u8) i32 {
     return syscall3(NR_write, fd, @intFromPtr(buf.ptr), buf.len);
+}
+
+/// open() takes a NUL-terminated path (Zig string literals qualify).
+pub fn open(path: [:0]const u8) i32 {
+    return syscall3(NR_open, @intFromPtr(path.ptr), 0, 0);
+}
+
+pub fn read(fd: i32, buf: []u8) i32 {
+    return syscall3(NR_read, @bitCast(fd), @intFromPtr(buf.ptr), buf.len);
+}
+
+pub fn close(fd: i32) i32 {
+    return syscall3(NR_close, @bitCast(fd), 0, 0);
 }
 
 pub fn getpid() i32 {

@@ -149,6 +149,19 @@ fn fs_demo() void {
     cat("/hello.txt");
     cat("/README");
     cat("/etc/motd");
+
+    // The same read, but through the real system-call interface: open() and
+    // read() via int 0x80, exactly as a user program would.
+    printk("--- /etc/motd via open()/read() syscalls ---\n", .{});
+    const fd = unistd.open("/etc/motd");
+    if (fd >= 0) {
+        var buf: [256]u8 = undefined;
+        const n = unistd.read(fd, &buf);
+        if (n > 0) _ = unistd.write(1, buf[0..@intCast(n)]);
+        _ = unistd.close(fd);
+    } else {
+        printk("open() failed: {d}\n", .{fd});
+    }
     printk("\n", .{});
 }
 
