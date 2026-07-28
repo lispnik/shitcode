@@ -21,6 +21,11 @@ const keyboard = @import("chr_drv/keyboard.zig");
 const memory = @import("../mm/memory.zig");
 const sys = @import("sys.zig");
 const unistd = @import("../include/unistd.zig");
+const buffer = @import("../fs/buffer.zig");
+const super = @import("../fs/super.zig");
+const namei = @import("../fs/namei.zig");
+const inode = @import("../fs/inode.zig");
+const file = @import("../fs/file.zig");
 
 const MULTIBOOT_BOOTLOADER_MAGIC: u32 = 0x2BADB002;
 
@@ -74,6 +79,14 @@ pub fn main(magic: u32, info: u32) void {
     _ = unistd.write(1, msg);
     printk("getpid() -> {d}, time() -> {d}s\n", .{ unistd.getpid(), unistd.time() });
 
+    // Bring up the MINIX v1 filesystem on the RAM disk and exercise it.
+    buffer.buffer_init();
+    super.mount_root() catch |e| {
+        printk("VFS: mount_root failed: {s}\n", .{@errorName(e)});
+        return;
+    };
+    fs_demo();
+
     // Spawn a couple of in-kernel tasks to demonstrate multitasking, then let
     // interrupts (and thus the timer) run.
     _ = sched.kernel_thread(taskA, "taskA", 10);
@@ -93,6 +106,50 @@ pub fn main(magic: u32, info: u32) void {
         }
         io.hlt();
     }
+}
+
+/// Print one directory entry (callback for namei.iterate).
+fn printEntry(_: void, e: namei.Dirent) void {
+    // MINIX names are NUL-padded to 14 bytes; trim at the first NUL.
+    var n: usize = 0;
+    while (n < e.name.len and e.name[n] != 0) n += 1;
+    const ino = inode.iget(super.root_super.dev, e.ino);
+    const kind: u8 = if (ino.isDir()) 'd' else '-';
+    printk("  {c} inode {d:>3}  {s}\n", .{ kind, e.ino, e.name[0..n] });
+}
+
+/// cat: resolve a path and stream its contents to the console via file_read().
+fn cat(path: []const u8) void {
+    const ino = namei.namei(path) orelse {
+        printk("cat: {s}: no such file or directory\n", .{path});
+        return;
+    };
+    if (!ino.isReg()) {
+        printk("cat: {s}: not a regular file\n", .{path});
+        return;
+    }
+    printk("--- {s} ({d} bytes) ---\n", .{ path, ino.size });
+    var buf: [256]u8 = undefined;
+    var pos: u32 = 0;
+    while (true) {
+        const n = file.file_read(&ino, pos, &buf);
+        if (n == 0) break;
+        console.write(buf[0..n]);
+        pos += n;
+    }
+}
+
+/// fs_demo(): list the root directory and read a few files, end to end through
+/// the buffer cache, inode layer, namei and file_read.
+fn fs_demo() void {
+    const root = namei.namei("/") orelse return;
+    printk("Contents of / :\n", .{});
+    namei.iterate(&root, {}, printEntry);
+
+    cat("/hello.txt");
+    cat("/README");
+    cat("/etc/motd");
+    printk("\n", .{});
 }
 
 fn taskA() void {
